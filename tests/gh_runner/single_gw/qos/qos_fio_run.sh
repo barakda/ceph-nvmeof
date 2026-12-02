@@ -10,7 +10,7 @@
 #   1. verify exactly one gateway is running and serving
 #   2. create a subsystem with two auto-visible namespaces and set QOS limits
 #   3. nvme disconnect-all, set io_timeout=5, connect every subsystem with
-#      --nr-io-queues=1
+#      --nr-io-queues=3
 #   4. sequential-write every namespace so RBD objects exist (a fresh thin
 #      image completes reads locally and never reaches Ceph)
 #   5. clear dmesg, launch 2 bully and 2 victim fio processes on this VM
@@ -48,8 +48,8 @@ TRSVCID="${NVMEOF_IO_PORT:-4420}"
 # QOS limit for this runner. Bandwidth limits are left unset.
 QOS_RW_IOPS="${QOS_RW_IOPS:-150}"
 IO_TIMEOUT="${IO_TIMEOUT:-5}"
-NR_IO_QUEUES="${NR_IO_QUEUES:-1}"
-FIO_RUNTIME="${FIO_RUNTIME:-1800}"            # 30 minutes of IO
+NR_IO_QUEUES="${NR_IO_QUEUES:-3}"
+FIO_RUNTIME="${FIO_RUNTIME:-2400}"  # 40 min
 FIO_PER_KIND="${FIO_PER_KIND:-2}"
 FIO_SOAK="${FIO_SOAK:-$((FIO_RUNTIME - 60))}"
 DMESG_FAIL_PATTERN="${DMESG_FAIL_PATTERN:-error|fail|timeout|block|disconnect}"
