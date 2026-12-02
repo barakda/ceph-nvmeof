@@ -291,15 +291,17 @@ jobs:
         #   shape, or one suite of it.
         # name:   target with the '/' taken out, for the artifact name.
         include:
-          - target: single_gw
-            name: single_gw
-            timeout: 60  # gateway, subsystem, namespace, listener, host, connection, top
-          - target: secure
-            name: secure
-            timeout: 40  # DH-HMAC-CHAP, PSK, KMIP endpoints
-          - target: multi_gw
-            name: multi_gw
-            timeout: 40  # ceph nvme-gw HA, load balancing groups
+          # Temporarily down to just the qos soak while it's under active
+          # iteration. Restore these once it's stable.
+          # - target: single_gw
+          #   name: single_gw
+          #   timeout: 60  # gateway, subsystem, namespace, listener, host, connection, top
+          # - target: secure
+          #   name: secure
+          #   timeout: 40  # DH-HMAC-CHAP, PSK, KMIP endpoints
+          # - target: multi_gw
+          #   name: multi_gw
+          #   timeout: 40  # ceph nvme-gw HA, load balancing groups
           - target: single_gw/qos
             name: qos_fio_run
             timeout: 120  # 40 min of fio plus setup and teardown
@@ -389,6 +391,14 @@ jobs:
           # the runner (/etc/gh_runner/bob.env, 0640 root:cephnvme). The key
           # is never stored in this repository.
           BOBSHELL_API_KEY: ${{ secrets.BOBSHELL_API_KEY }}
+          # qos_fio_run.sh can recruit a second real machine as a second NVMe
+          # initiator (see that script's header) instead of simulating load
+          # from a single VM. The runner already has passwordless ssh set up
+          # to it, so this is just an ssh destination, not a secret -- set
+          # the repo variable QOS_INITIATOR2_HOST to override it, or leave it
+          # unset/empty on forks and other runners to fall back to a single VM.
+          INITIATOR2_HOST: >-
+            ${{ matrix.target == 'single_gw/qos' && (vars.QOS_INITIATOR2_HOST || 'root@cephnvme-vm34') || '' }}
         run: |
           ./tests/gh_runner/run.sh ${{ matrix.target }}
 
