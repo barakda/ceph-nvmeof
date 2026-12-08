@@ -149,14 +149,14 @@ section "namespace set_rbd_trash_image"
 
 assert_ok "set_rbd_trash_image on" \
     nvmeof_cmd namespace set_rbd_trash_image --nqn "$NQN" --nsid "$NSID_KEEP" \
-        --rbd-trash-image-on-delete true
+        --rbd-trash-image-on-delete=true
 assert_eq "true" "$(nvmeof_json namespace get --nqn "$NQN" --nsid "$NSID_KEEP" |
     json_get 'if .namespaces[0].trash_image then "true" else "false" end')" \
     "the namespace will now trash its image"
 
 assert_ok "set_rbd_trash_image off again" \
     nvmeof_cmd namespace set_rbd_trash_image --nqn "$NQN" --nsid "$NSID_KEEP" \
-        --rbd-trash-image-on-delete false
+        --rbd-trash-image-on-delete=false
 assert_eq "false" "$(nvmeof_json namespace get --nqn "$NQN" --nsid "$NSID_KEEP" |
     json_get 'if .namespaces[0].trash_image then "true" else "false" end')" \
     "the namespace will keep its image"
@@ -174,6 +174,6 @@ assert_contains "$(rbd_cmd -p "$RBD_POOL" ls)" "$IMAGE_KEEP" \
     "its RBD image is still there"
 
 assert_ok "delete the namespace that trashes its image" \
-    nvmeof_cmd namespace del --nqn "$NQN" --nsid "$NSID_TRASH" --force true
+    nvmeof_cmd namespace del --nqn "$NQN" --nsid "$NSID_TRASH" --force=true
 assert_not_contains "$(rbd_cmd -p "$RBD_POOL" ls)" "$IMAGE_TRASH" \
     "its RBD image was trashed"

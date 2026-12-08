@@ -99,10 +99,15 @@ section "both gateways agree on the namespaces"
 # ---------------------------------------------------------------------------
 
 # The namespaces were created through gateway 1. Gateway 2 shares the same
-# OMAP state, so it has to report the same three.
+# OMAP state, so it has to report the same three -- once it has seen them.
 count_gw1="$(nvmeof_json namespace list --nqn "$NQN" | json_get '.namespaces | length')"
 
 use_gateway 2
+gw2_sees_same() {
+    [ "$(nvmeof_json namespace list --nqn "$NQN" | json_get '.namespaces | length')" = "$count_gw1" ]
+}
+wait_until 60 gw2_sees_same ||
+    warn "gateway 2 does not yet report $count_gw1 namespaces"
 count_gw2="$(nvmeof_json namespace list --nqn "$NQN" | json_get '.namespaces | length')"
 assert_eq "$count_gw1" "$count_gw2" "both gateways report the same namespace count"
 assert_eq "1" "$(ns_lb_group "$NSID1")" "gateway 2 agrees on the load balancing group"

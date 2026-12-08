@@ -105,18 +105,21 @@ assert_eq "$DEFAULT_PORT" "$(nvmeof_json subsystem list_kmip_server_endpoints --
     json_get "[.endpoints[] | select(.server_name == \"$SERVER_A\")] | first | .port")" \
     "the port defaults to $DEFAULT_PORT"
 
-# The second server name needs its own certificate directory, for the same
-# are_files_valid() check.
-kmip_provision_certs "$SERVER_B"
-
+# A second endpoint on the same server is allowed; a second server name on
+# the same subsystem is not (get_subsystem_server_name() in control/grpc.py).
 assert_ok "add_kmip_server_endpoint on a non-default port" \
     nvmeof_cmd subsystem add_kmip_server_endpoint --nqn "$NQN" \
-        --server-name "$SERVER_B" --address "$ADDRESS" --port "$ALT_PORT"
+        --server-name "$SERVER_A" --address "$ADDRESS" --port "$ALT_PORT"
 assert_eq "$ALT_PORT" "$(nvmeof_json subsystem list_kmip_server_endpoints --nqn "$NQN" |
-    json_get "[.endpoints[] | select(.server_name == \"$SERVER_B\")] | first | .port")" \
+    json_get "[.endpoints[] | select(.port == $ALT_PORT)] | first | .port")" \
     "--port was applied"
 
 assert_eq "2" "$(endpoint_count)" "both endpoints are recorded"
+
+kmip_provision_certs "$SERVER_B"
+assert_fails "add_kmip_server_endpoint rejects a second server name" \
+    nvmeof_cmd subsystem add_kmip_server_endpoint --nqn "$NQN" \
+        --server-name "$SERVER_B" --address "$ADDRESS" --port "$ALT_PORT"
 
 assert_fails "add_kmip_server_endpoint requires --server-name" \
     nvmeof_cmd subsystem add_kmip_server_endpoint --nqn "$NQN" --address "$ADDRESS"
@@ -129,9 +132,12 @@ assert_fails "add_kmip_server_endpoint rejects an unknown subsystem" \
 section "subsystem list_kmip_server_endpoints: filters"
 # ---------------------------------------------------------------------------
 
-assert_eq "1" "$(nvmeof_json subsystem list_kmip_server_endpoints --nqn "$NQN" \
+assert_eq "2" "$(nvmeof_json subsystem list_kmip_server_endpoints --nqn "$NQN" \
     --server-name "$SERVER_A" | json_get '.endpoints | length')" \
-    "--server-name narrows to one endpoint"
+    "--server-name lists this server's endpoints"
+assert_eq "0" "$(nvmeof_json subsystem list_kmip_server_endpoints --nqn "$NQN" \
+    --server-name "$SERVER_B" | json_get '.endpoints | length')" \
+    "--server-name skips a name this subsystem does not use"
 
 # Without --nqn the listing covers every subsystem.
 assert_ok "list_kmip_server_endpoints without --nqn" \
@@ -144,12 +150,17 @@ section "subsystem del_kmip_server_endpoint"
 assert_fails "del_kmip_server_endpoint requires --server-name" \
     nvmeof_cmd subsystem del_kmip_server_endpoint --nqn "$NQN"
 
+# Address and port identify which endpoint to drop; name alone sends an empty
+# address and the gateway refuses it.
 assert_ok "del_kmip_server_endpoint" \
-    nvmeof_cmd subsystem del_kmip_server_endpoint --nqn "$NQN" --server-name "$SERVER_B"
-assert_eq "0" "$(has_endpoint "$SERVER_B")" "the endpoint is gone"
-assert_eq "1" "$(has_endpoint "$SERVER_A")" "the other endpoint was left alone"
+    nvmeof_cmd subsystem del_kmip_server_endpoint --nqn "$NQN" \
+        --server-name "$SERVER_A" --address "$ADDRESS" --port "$ALT_PORT"
+assert_eq "1" "$(endpoint_count)" "the other endpoint was left alone"
+assert_eq "$DEFAULT_PORT" "$(nvmeof_json subsystem list_kmip_server_endpoints --nqn "$NQN" |
+    json_get '.endpoints[0].port')" "the default-port endpoint remains"
 
 assert_ok "del_kmip_server_endpoint --force" \
     nvmeof_cmd subsystem del_kmip_server_endpoint --nqn "$NQN" \
-        --server-name "$SERVER_A" --force=true
+        --server-name "$SERVER_A" --address "$ADDRESS" --port "$DEFAULT_PORT" \
+        --force=true
 assert_eq "0" "$(endpoint_count)" "no endpoints left"

@@ -316,8 +316,9 @@ following token as the value of a `CephBool` keyword: `--enabled true` sets
 `enabled` to true and *then* fails on a stray positional `true` — which looks
 like a rejected option but is not. Bare `--flag` also means true. This applies
 only where the handler annotates the parameter `bool`; `CLI_MATRIX.md` spells
-those as `--flag=<bool>`. `subsystem del --force` is a `str`, so `--force true`
-is right there.
+those as `--flag=<bool>`. Use `--force=true` or bare `--force`, never
+`--force true` — Ceph does not consume the following token, so `true` is an
+unexpected argument.
 
 **`--format json` returns the raw response, not the pretty table.** The keys
 are the model's fields from ceph's `mgr/dashboard/model/nvmeof.py`. Lists are

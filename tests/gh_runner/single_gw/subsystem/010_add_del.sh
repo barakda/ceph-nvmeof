@@ -4,7 +4,7 @@
 #
 #     ceph nvmeof subsystem add --nqn <nqn> [--serial-number] [--max-namespaces]
 #                               [--model-name] [--no-group-append]
-#     ceph nvmeof subsystem del --nqn <nqn> [--force <bool>]
+#     ceph nvmeof subsystem del --nqn <nqn> [--force]
 #
 # Both the defaults the gateway fills in and the values it is handed are read
 # back through `subsystem get`.
@@ -167,7 +167,7 @@ assert_fails "subsystem get rejects an NQN that was just deleted" \
 
 # --force only matters for a subsystem that still has namespaces; on an empty
 # one it is simply accepted.
-assert_ok "subsystem del --force true on an empty subsystem" \
-    nvmeof_cmd subsystem del --nqn "$FULL_NQN" --force true
+assert_ok "subsystem del --force=true on an empty subsystem" \
+    nvmeof_cmd subsystem del --nqn "$FULL_NQN" --force=true
 assert_eq "0" "$(subsys_count "$FULL_NQN")" \
     "the force-deleted subsystem is gone"

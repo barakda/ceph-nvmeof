@@ -53,7 +53,9 @@ _ceph_exec() {
 
     log_cmd "$(shell_quote "${argv[@]}")"
     errfile="$(mktemp)"
-    out="$("${argv[@]}" 2>"$errfile")"; rc=$?
+    # docker compose exec attaches stdin even with -T, so a `while read`
+    # around this would lose every remaining line. Never inherit stdin.
+    out="$("${argv[@]}" </dev/null 2>"$errfile")"; rc=$?
     err="$(grep -v "$CEPH_NOISE" "$errfile")" || true
     rm -f "$errfile"
 
@@ -87,7 +89,7 @@ ceph_cmd() {
 # `--enabled true` sets enabled to true and then fails on a stray positional
 # `true`, which looks like the option was rejected when it was not. `--flag`
 # on its own also means true. This only applies to parameters the handler
-# annotates `bool`; `subsystem del --force` is a str and takes `--force true`.
+# annotates `bool`. Use `--force=true` or bare `--force`, never `--force true`.
 #
 nvmeof_cmd() {
     if [ -n "${NVMEOF_TARGET_ADDRESS:-}" ]; then
@@ -147,12 +149,13 @@ json_get() {
 # Excludes the cli and discovery containers.
 #
 gateway_containers() {
-    docker ps --format '{{.ID}}\t{{.Names}}' |
-        awk '$2 ~ /nvmeof/ && $2 !~ /cli/ && $2 !~ /discovery/ {print $1}'
+    docker ps --filter label=com.docker.compose.service=nvmeof \
+        --format '{{.ID}}\t{{.Names}}' | sort -k2 | awk '{print $1}'
 }
 
 gateway_ip() {
-    docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$1"
+    docker inspect -f '{{range .NetworkSettings.Networks}}{{if .IPAddress}}{{.IPAddress}} {{end}}{{end}}' "$1" |
+        awk '{print $1}'
 }
 
 #
@@ -288,7 +291,7 @@ suite_cleanup_subsystems() {
             *) continue ;;
         esac
         log "cleanup: removing $nqn"
-        nvmeof_cmd subsystem del --nqn "$nqn" --force true > /dev/null 2>&1 ||
+        nvmeof_cmd subsystem del --nqn "$nqn" --force=true > /dev/null 2>&1 ||
             warn "cleanup: could not remove $nqn"
     done < <(nvmeof_json subsystem list 2>/dev/null | json_get '.subsystems[]?.nqn' 2>/dev/null)
 }
@@ -301,6 +304,7 @@ suite_cleanup_subsystems() {
 #
 nvmeof_cli_setup() {
     local group container ip daemon i=0
+    local -a containers=()
 
     section "Enabling the ceph nvmeof CLI"
 
@@ -324,9 +328,13 @@ nvmeof_cli_setup() {
     group="$(gateway_group)"
     log "gateway group: '${group}'"
 
-    while read -r container; do
+    mapfile -t containers < <(gateway_containers)
+    [ "${#containers[@]}" -gt 0 ] || die "no nvmeof gateway containers to register"
+
+    for container in "${containers[@]}"; do
         i=$((i + 1))
         ip="$(gateway_ip "$container")"
+        [ -n "$ip" ] || die "gateway $container has no IPv4 address yet"
         daemon="$NVMEOF_SERVICE_NAME.$container"
         log "registering gateway $i: $daemon -> $ip:$NVMEOF_GW_PORT"
         # -i wants a file holding the service URL, and it has to be a file the
@@ -342,15 +350,23 @@ nvmeof_cli_setup() {
             ceph dashboard nvmeof-gateway-add -i /tmp/nvmeof_gw_url "$2" "$3" "$4"
         ' _ "$ip:$NVMEOF_GW_PORT" "$NVMEOF_SERVICE_NAME" "$group" "$daemon" ||
             die "could not register gateway $container with the dashboard"
-    done < <(gateway_containers)
+        ceph_cmd dashboard nvmeof-gateway-list | grep -q "$ip" ||
+            die "dashboard nvmeof-gateway-list does not contain $ip"
+    done
 
     ceph_cmd dashboard nvmeof-gateway-list
 
+    for container in "${containers[@]}"; do
+        ip="$(gateway_ip "$container")"
+        NVMEOF_TARGET_CONTAINER="$container"
+        NVMEOF_TARGET_ADDRESS="$ip"
+        export NVMEOF_TARGET_CONTAINER NVMEOF_TARGET_ADDRESS
+        if ! wait_until 60 nvmeof_cmd gateway info; then
+            ceph_cmd nvmeof gateway info --server-address "$ip"
+            run docker logs --tail 50 "$container"
+            die "'ceph nvmeof gateway info' does not reach $ip"
+        fi
+    done
     use_gateway 1
-    if ! wait_until 60 nvmeof_cmd gateway info; then
-        ceph_cmd nvmeof gateway info --server-address "$NVMEOF_TARGET_ADDRESS"
-        run docker logs --tail 50 "$NVMEOF_TARGET_CONTAINER"
-        die "'ceph nvmeof gateway info' does not reach the gateway"
-    fi
     log "ceph nvmeof CLI is live"
 }

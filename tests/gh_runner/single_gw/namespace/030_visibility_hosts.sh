@@ -127,21 +127,21 @@ section "namespace change_visibility"
 # Going from restricted to visible-to-all throws the host list away, so the
 # gateway wants --force while hosts are still on it.
 assert_fails "change_visibility to auto is refused while hosts are listed" \
-    nvmeof_cmd namespace change_visibility --nqn "$NQN" --nsid "$NSID_REST" --auto-visible yes
+    nvmeof_cmd namespace change_visibility --nqn "$NQN" --nsid "$NSID_REST" --auto-visible=true
 
 assert_ok "change_visibility to auto with --force" \
     nvmeof_cmd namespace change_visibility --nqn "$NQN" --nsid "$NSID_REST" \
-        --auto-visible yes --force=true
+        --auto-visible=true --force=true
 assert_eq "true" "$(ns_auto_visible "$NSID_REST")" "the namespace is now auto-visible"
 assert_eq "0" "$(ns_host_count "$NSID_REST")" "its host list was cleared"
 
 assert_ok "change_visibility back to restricted" \
-    nvmeof_cmd namespace change_visibility --nqn "$NQN" --nsid "$NSID_REST" --auto-visible no
+    nvmeof_cmd namespace change_visibility --nqn "$NQN" --nsid "$NSID_REST" --auto-visible=false
 assert_eq "false" "$(ns_auto_visible "$NSID_REST")" "the namespace is restricted again"
 
 assert_fails "change_visibility requires --auto-visible" \
     nvmeof_cmd namespace change_visibility --nqn "$NQN" --nsid "$NSID_REST"
 
-assert_fails "change_visibility rejects a value that is not yes/no" \
+assert_fails "change_visibility rejects a value that is not a bool" \
     nvmeof_cmd namespace change_visibility --nqn "$NQN" --nsid "$NSID_REST" \
-        --auto-visible perhaps
+        --auto-visible=perhaps

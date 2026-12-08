@@ -182,4 +182,4 @@ assert_contains "$(rbd_cmd -p "$RBD_POOL" ls)" "$IMAGE3" \
 assert_fails "subsystem del is refused while the subsystem has namespaces" \
     nvmeof_cmd subsystem del --nqn "$NQN"
 assert_ok "subsystem del --force takes the namespaces with it" \
-    nvmeof_cmd subsystem del --nqn "$NQN" --force true
+    nvmeof_cmd subsystem del --nqn "$NQN" --force=true
