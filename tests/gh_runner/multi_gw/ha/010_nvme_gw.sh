@@ -8,6 +8,7 @@
 #     ceph nvme-gw ok-to-stop <pool> <group> [id] [disable-if-ok]
 #     ceph nvme-gw disaster-set <pool> <group> <location>
 #     ceph nvme-gw disaster-clear <pool> <group> <location>
+#     ceph nvme-gw set beacon-diff <enable|disable>
 #     ceph nvme-gw create / delete <id> <pool> <group>
 #
 # These live in the monitor, not the gateway, and their arguments are
@@ -19,8 +20,8 @@
 # gateways -- tests/ha/start_up.sh already created them, and deleting one
 # would strand the gateway for every suite that follows in this shape. They
 # are covered using an id that no gateway claims. `delete` of that spare
-# leaves it DELETING: the monitor only drops the id once a beacon reports
-# zero namespaces, which never happens without a daemon.
+# marks it DELETING; with no namespaces on its ANA group, the next beacon
+# from either running gateway reaps it (NVMeofGwMap::track_deleting_gws).
 #
 set -u -o pipefail
 
@@ -44,6 +45,10 @@ suite_cleanup() {
         nvme_gw_cmd enable "$DISABLED_GW" "$RBD_POOL" "$GROUP" ||
             warn "could not re-enable gateway $DISABLED_GW"
     fi
+    # beacon-diff starts enabled on this cluster; put it back if a check
+    # left it off.
+    nvme_gw_cmd set beacon-diff enable > /dev/null 2>&1 ||
+        warn "could not restore nvme-gw set beacon-diff enable"
     # use_gateway calls die if nothing is running; that would turn a
     # passed suite red and skip subsystem cleanup. Warn instead.
     if [ "$(gateway_containers | wc -l | tr -d ' ')" -ge 1 ]; then
@@ -73,6 +78,10 @@ gw_field() {
 
 gw_field_is() {
     [ "$(gw_field "$1" "$2")" = "$3" ]
+}
+
+gw_count_is() {
+    [ "$(gw_count)" = "$1" ]
 }
 
 # ---------------------------------------------------------------------------
@@ -153,6 +162,53 @@ assert_ok "ok-to-stop for a named gateway" \
     nvme_gw_cmd ok-to-stop "$RBD_POOL" "$GROUP" "$GW1"
 
 # ---------------------------------------------------------------------------
+section "ceph nvme-gw set beacon-diff"
+# ---------------------------------------------------------------------------
+
+# The only choice NVMeofGwMon accepts for `nvme-gw set`. show dumps the
+# result as beacon_diff_enabled. Put it back to enable before leaving the
+# section: later HA behaviour (and cleanup) assume the flag is on.
+beacon_diff() {
+    nvme_gw_cmd show "$RBD_POOL" "$GROUP" --format json |
+        json_get '."beacon_diff_enabled"'
+}
+
+assert_ok "nvme-gw set beacon-diff disable" \
+    nvme_gw_cmd set beacon-diff disable
+assert_eq "false" "$(beacon_diff)" "show reports beacon_diff_enabled false"
+
+assert_ok "nvme-gw set beacon-diff enable" \
+    nvme_gw_cmd set beacon-diff enable
+assert_eq "true" "$(beacon_diff)" "show reports beacon_diff_enabled true"
+
+# Two different layers reject two different bad arguments:
+#   * `var` is CephChoices,strings=beacon-diff in MonCommands.h, so
+#     argparse returns EINVAL for anything else ("not-a-var not in
+#     beacon-diff") before the monitor runs.
+#   * `val` is a plain CephString. NVMeofGwMon::prepare_command() then
+#     writes EINVAL "illegal value" into rc but never copies rc into err,
+#     so the CLI prints the message and exits 0. Match the message until
+#     that reply status is fixed.
+nvme_gw_set_rejects() {
+    local desc="$1" needle="$2"
+    shift 2
+    "$@" || true
+    assert_contains "$LAST_ERR" "$needle" "$desc"
+}
+
+nvme_gw_set_rejects \
+    "nvme-gw set beacon-diff rejects a value that is not enable/disable" \
+    "illegal value" \
+    nvme_gw_cmd set beacon-diff maybe
+assert_eq "true" "$(beacon_diff)" \
+    "an illegal beacon-diff value left the flag enabled"
+
+assert_fails "nvme-gw set rejects a choice that is not beacon-diff" \
+    nvme_gw_cmd set not-a-var enable
+assert_eq "true" "$(beacon_diff)" \
+    "an illegal nvme-gw set choice left the flag enabled"
+
+# ---------------------------------------------------------------------------
 section "ceph nvme-gw disable / enable"
 # ---------------------------------------------------------------------------
 
@@ -231,16 +287,23 @@ assert_eq "null" "$(gw_field "$SPARE" "disaster state")" \
 
 assert_ok "nvme-gw delete" nvme_gw_cmd delete "$SPARE" "$RBD_POOL" "$GROUP"
 
-# cfg_delete_gw marks the id DELETING. Actual removal waits for a beacon
-# that reports zero namespaces, which a spare with no daemon never sends,
-# so it stays in the map. The running gateways of this shape must not be
-# deleted (see the file comment), so DELETING is the observable result.
-wait_until 30 gw_field_is "$SPARE" Availability DELETING ||
-    warn "spare $SPARE did not enter DELETING"
-assert_eq "DELETING" "$(gw_field "$SPARE" Availability)" \
-    "delete puts the spare into DELETING"
-assert_eq "3" "$(gw_count)" \
-    "a gateway with no daemon stays in the map after delete"
+# cfg_delete_gw marks the id DELETING. track_deleting_gws then runs on
+# beacons from any gateway in the group and calls do_delete_gw once that
+# ANA group has zero namespaces. This spare has no daemon and this suite
+# never added a namespace, so the next beacon from GW1 or GW2 removes it.
+# DELETING is therefore a race (visible for one beacon interval, or already
+# gone by the time we poll) -- wait for the stable end state instead.
+wait_until 30 gw_count_is 2 ||
+    warn "spare $SPARE was still in the map after delete"
+assert_eq "2" "$(gw_count)" \
+    "the spare is reaped after delete when it has no namespaces"
+show_ids="$(nvme_gw_cmd show "$RBD_POOL" "$GROUP" --format json |
+    json_get '[."Created Gateways:"[]."gw-id"] | @json')"
+assert_contains "$show_ids" "$GW1" "the first running gateway is still in the map"
+assert_contains "$show_ids" "$GW2" "the second running gateway is still in the map"
+# gw_field on a missing id is jq's "null", not empty -- the same as the
+# disaster-state check above. The id list is the direct proof the spare is gone.
+assert_not_contains "$show_ids" "$SPARE" "the spare is gone from the map"
 
 assert_fails "nvme-gw create rejects a missing group argument" \
     nvme_gw_cmd create "$SPARE" "$RBD_POOL"

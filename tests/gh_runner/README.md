@@ -49,7 +49,7 @@ unauthenticated suites sharing a cluster with them.
 | --- | --- |
 | `single_gw/gateway` | info, version, log levels, stats, io stats mode, spdk_log_level, get_subsystems |
 | `single_gw/subsystem` | add, del, list, get, network masks |
-| `single_gw/namespace` | add, del, list, get, update, resize, refresh_size, auto resize, visibility, hosts, qos, io stats, location, unpin, trash image |
+| `single_gw/namespace` | add, del, list, get, update, resize, refresh_size, auto resize, visibility, hosts, qos, io stats, location, unpin, trash image, rados namespace, rbd data pool |
 | `single_gw/listener` | add, del, list, plus `gateway listener_info` and `refresh_network` |
 | `single_gw/host` | add, del, list, the `*` wildcard |
 | `single_gw/connection` | list, io statistics, extended io statistics |

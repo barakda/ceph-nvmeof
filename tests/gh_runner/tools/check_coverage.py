@@ -99,8 +99,9 @@ def main() -> int:
         covered: Dict[str, List[str]] = {}
         missing: List[str] = []
         for command in commands:
+            # Trailing (?:\s|$) so `set` does not match `set-location`.
             pattern = re.compile(WRAPPERS + r"\s+" + r"\s+".join(
-                re.escape(w) for w in words_to_match(command)))
+                re.escape(w) for w in words_to_match(command)) + r"(?:\s|$)")
             hits = sorted(name for name, text in sources.items() if pattern.search(text))
             if hits:
                 covered[command] = hits
